@@ -56,8 +56,8 @@ const anim = (m, dur, begin, loop) => `<animateMotion dur="${dur}s"${begin ? ` b
 const SHAPE = w => `M.5 0C.34-.13.02-.17-.31${pack([I2(-.035 + w * .4)])}L-.5${pack([I2(-.15 + w)])}Q-.43${pack([I2(w * .9)], 1)}-.5${pack([I2(.15 + w)], 1)}L-.31${pack([I2(.035 + w * .4)], 1)}C.02.17.34.13.5 0Z`;
 function I2(v) { const s = '' + round(v * 1e3) / 1e3; return s[0] === '-' ? s : ' ' + s; }
 
-// ---- 色。いちばん新しい年がいちばん明るく、古い年ほど深い青へ沈む。年が増えると、全体が一段ずつ沈む
-const RAMP = ['#5b95ff', '#2fc0f5', '#58e6b4', '#d3ee6a', '#fff6dc'];
+// ---- 色。青（古い年）→紫→ピンク→赤（新しい年）を、年の数で均等に割り振る。年が増えると、全体を分け直す
+const RAMP = ['#4f9bff', '#8f8bff', '#c77dff', '#f26fc0', '#ff6b7d'];
 const MAXFISH = 260, MAXYEARS = 5;
 const lin = h => [1, 3, 5].map(i => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
 const hex = l => '#' + l.map(c => { c = min(1, max(0, c)); c = c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055; return round(c * 255).toString(16).padStart(2, '0'); }).join('');
