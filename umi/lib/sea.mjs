@@ -36,22 +36,28 @@ function slots(total) {
 // ---- 動きを SVG の animateMotion に書き直す
 const I = v => { const r = round(v); return r === 0 ? '0' : '' + r; };
 const pack = a => a.map((v, i) => (i && v[0] !== '-' ? ' ' : '') + v).join('');
-function motion(fn, t0, t1, step, { closed = false, keys = true } = {}) {
-  const n = max(4, round((t1 - t0) / step)), P = [];
-  for (let i = 0; i <= n; i++) P.push(fn(t0 + (t1 - t0) * i / n).map(round));
-  if (closed) P[n] = P[0];
-  const g = i => closed ? P[(i + n) % n] : P[max(0, min(n, i))]; let s = `M${P[0][0]} ${P[0][1]}`, L = [0], prev = '';
-  for (let i = 0; i < n; i++) {
-    const a = g(i - 1), b = P[i], c = P[i + 1], d = g(i + 2);
-    const q = [(c[0] - a[0]) / 6, (c[1] - a[1]) / 6, c[0] - b[0] - (d[0] - b[0]) / 6, c[1] - b[1] - (d[1] - b[1]) / 6, c[0] - b[0], c[1] - b[1]].map(I);
-    s += 'c' + pack(q);
-    let l = 0, x0 = 0, y0 = 0; for (let k = 1; k <= 8; k++) { const u = k / 8, v = 1 - u, x = 3 * v * v * u * q[0] + 3 * v * u * u * q[2] + u ** 3 * q[4], y = 3 * v * v * u * q[1] + 3 * v * u * u * q[3] + u ** 3 * q[5]; l += hypot(x - x0, y - y0); x0 = x; y0 = y; } L.push(L[i] + l);
-  }
-  const num = v => ('' + round(v * 1e3) / 1e3).replace(/^0\./, '.');
-  let kp = ''; if (keys) { const KP = L.map(l => num(l / (L[n] || 1))); KP[n] = '1'; kp = ` calcMode="linear" keyTimes="${KP.map((_, i) => num(i / n)).join(';')}" keyPoints="${KP.join(';')}"`; }
-  return `path="${s}"${kp}`;
+const num = v => ('' + round(v * 1e4) / 1e4).replace(/^0\./, '.');
+/** runs: [{fn, times}] を画面の外の回り道でつなぐ。最初の時刻までは動かず、向きは水平から始まって水平に終わる */
+function motion(runs, T) {
+  let s = '', L = [0], K = [0], cur = null; const add = (q, k, t) => {
+    s += 'c' + pack(q.map(I)); q = q.map(round); let l = 0, x0 = 0, y0 = 0;
+    for (let i = 1; i <= k; i++) { const u = i / k, v = 1 - u, x = 3 * v * v * u * q[0] + 3 * v * u * u * q[2] + u ** 3 * q[4], y = 3 * v * v * u * q[1] + 3 * v * u * u * q[3] + u ** 3 * q[5]; l += hypot(x - x0, y - y0); x0 = x; y0 = y; }
+    L.push(L.at(-1) + l); K.push(t);
+  };
+  runs.forEach(({ fn, times }, r) => {
+    const P = times.map(t => fn(t).map(round)), n = P.length - 1, g = i => P[max(0, min(n, i))];
+    if (r) { const dx = P[0][0] - cur[0], dy = P[0][1] - cur[1]; add([400, 1500, dx - 400, dy + 1500, dx, dy], 96, times[0]); } else { s = `M${P[0][0]} ${P[0][1]}`; L.push(0); K.push(times[0]); }
+    for (let i = 0; i < n; i++) {
+      const a = g(i - 1), b = P[i], c = P[i + 1], d = g(i + 2), q = [(c[0] - a[0]) / 6, (c[1] - a[1]) / 6, c[0] - b[0] - (d[0] - b[0]) / 6, c[1] - b[1] - (d[1] - b[1]) / 6, c[0] - b[0], c[1] - b[1]];
+      if (!r && !i) { q[0] = max(2, abs(q[0])); q[1] = 0; } if (r === runs.length - 1 && i === n - 1) { q[2] = q[4] - max(2, abs(q[4] - q[2])); q[3] = q[5]; }
+      add(q, 12, times[i + 1]);
+    }
+    cur = P[n];
+  });
+  L.push(L.at(-1)); K.push(T); const all = L.at(-1);
+  return `path="${s}" calcMode="linear" keyTimes="${K.map(t => num(t / T)).join(';')}" keyPoints="${L.map(l => l === all ? '1' : num(l / all)).join(';')}"`;
 }
-const anim = (m, dur, begin, loop) => `<animateMotion dur="${dur}s"${begin ? ` begin="${begin}s"` : ''} ${loop ? 'repeatCount="indefinite"' : 'fill="freeze"'} rotate="auto" ${m}/>`;
+const anim = (m, dur, begin) => `<animateMotion dur="${dur}s"${begin ? ` begin="${begin}s"` : ''} repeatCount="indefinite" rotate="auto" ${m}/>`;
 
 const SHAPE = w => `M.5 0C.34-.13.02-.17-.31${pack([I2(-.035 + w * .4)])}L-.5${pack([I2(-.15 + w)])}Q-.43${pack([I2(w * .9)], 1)}-.5${pack([I2(.15 + w)], 1)}L-.31${pack([I2(.035 + w * .4)], 1)}C.02.17.34.13.5 0Z`;
 function I2(v) { const s = '' + round(v * 1e3) / 1e3; return s[0] === '-' ? s : ' ' + s; }
@@ -76,8 +82,8 @@ export function plan(years) {
   return { total, unit: u, groups: r.map((a, i) => ({ ...a, fish: max(1, round(a.commits / u)), hex: c[i] })) };
 }
 
-// ---- 動き。古い年から順に群れが来る → 全部でクジラになる → 右へ泳ぎ去る。50秒でひと回り
-const T = 50, IN = 19;
+// ---- 動き。年ごとの棒グラフ → 古い年からほどけて群れになる → 全部でクジラになる → 右へ泳ぎ去る → 左から戻って棒に並ぶ
+const T = 57, ORB = 50, IN = 19, HOLD = 3.6, BACK = 49.6, BASE = 484, TALL = 392;
 // 群れごとの回遊の輪 [中心x, 中心y, 横, 縦, 周回, 向き, はじめの位置]
 const ORBIT = [[500, 232, 335, 125, 2, 1, .52], [270, 150, 170, 78, 3, -1, .4], [735, 325, 170, 78, 3, 1, .5], [735, 135, 160, 68, 3, -1, .5], [265, 340, 160, 70, 3, 1, .5], [500, 380, 200, 48, 3, -1, .5], [500, 95, 200, 45, 3, 1, .5]];
 const orbit = ORBIT.map(([cx, cy, rx, ry, m, d, p]) => {
@@ -86,8 +92,8 @@ const orbit = ORBIT.map(([cx, cy, rx, ry, m, d, p]) => {
   return { at, len: L[N], m, p };
 });
 function swim(f, t) {
-  const o = orbit[f.o], w = TAU * t / T, r = 13 + 6.2 * sqrt(f.n);
-  const along = f.j ? f.al * r * 1.7 + (f.al > 0 ? 14 : -14) : 0, u = o.p + o.m * (t - f.e) / T + (along + 12 * sin(4 * w + f.ph)) / o.len;
+  const o = orbit[f.o], w = TAU * t / ORB, r = 13 + 6.2 * sqrt(f.n);
+  const along = f.j ? f.al * r * 1.7 + (f.al > 0 ? 14 : -14) : 0, u = o.p + o.m * (t - f.e) / ORB + (along + 12 * sin(4 * w + f.ph)) / o.len;
   const [x, y] = o.at(u), [x1, y1] = o.at(u + .004), [x0, y0] = o.at(u - .004), d = hypot(x1 - x0, y1 - y0), s = (f.j ? f.la * r * .66 : 0) + (6 + 4 * f.tone) * sin(3 * w + f.ph2);
   return [x - (y1 - y0) / d * s, y + (x1 - x0) / d * s];
 }
@@ -101,14 +107,29 @@ function whaleAt(p, t) {
   return [wx(t) + S * (x - y * sin(th)), wy(t) - S * (cl(x) + y * cos(th))];
 }
 function pos(f, t) {
-  const r = 13 + 6.2 * sqrt(f.n), k = ss(f.e + .6, f.e + 6.5, t), s = swim(f, t);          // 年の順に、左の外から入ってくる
-  const lx = -25 - r * 1.7 * (2 - f.al) * .5 + 105 * max(0, t - f.e), ly = orbit[f.o].at(orbit[f.o].p)[1] + f.la * r * .7 + 12 * sin(t + f.ph);
+  if (t <= f.go) return [f.bx, f.by];
+  if (t >= f.off) {                                   // 左の外から、水平に減速しながら自分の場所へ
+    if (t < f.back) return [-60, 900]; const k = min(1, (t - f.back) / f.trip), e = 1 - (1 - k) ** 2.2;
+    return [lerp(-46, f.bx, e), f.by + f.dy * (1 - ss(0, .55, k))];
+  }
+  return dive(f, t);
+}
+function dive(f, t) {
+  const s = swim(f, t), k = ss(f.go, f.go + 6, t), u = t - f.go, lx = f.bx + 26 * u * u / (u + .8), ly = f.by;
   const a = [lerp(lx, s[0], k), lerp(ly, s[1], k)], q = (1 - f.slot.x) / 2.3, s0 = IN + 2.6 * q + 1.6 * f.tone, w = ss(s0, s0 + 4.2, t);
   if (w <= 0) return a;
   const b = whaleAt(f.slot, t), d = hypot(b[0] - a[0], b[1] - a[1]) + 1e-6, c = (rnd(f.i, 15) < .5 ? -1 : 1) * lerp(12, 52, rnd(f.i, 16)) * sin(PI * w) * min(1, d / 200);
   return [lerp(a[0], b[0], w) - (b[1] - a[1]) / d * c, lerp(a[1], b[1], w) + (b[0] - a[0]) / d * c];
 }
 const enter = (i, n) => .2 + i * min(3.2, 12 / max(1, n - 1));
+/** 棒の置き場所。間の0の年も1つ分空ける。年が離れすぎたら詰める */
+function chart(groups, size) {
+  const last = +groups.at(-1).label.replace('〜', ''), first = +groups[0].label.replace('〜', ''); let cols = groups.map((g, i) => ({ label: g.label, g, i }));
+  if (last - first + 1 <= 6) cols = Array.from({ length: last - first + 1 }, (_, k) => cols.find(c => +c.label.replace('〜', '') === first + k) || { label: String(first + k), g: null });
+  const slot = min(230, (W - 48) / cols.length), x0 = W / 2 - slot * (cols.length - 1) / 2, most = max(...groups.map(g => g.fish)), px = size * 1.02;
+  const n = max(1, min(floor(slot * .84 / px), max(3, Math.ceil(most * size * .46 / TALL)))), rows = Math.ceil(most / n), py = min(size * .62, TALL / rows);
+  cols.forEach((c, k) => { c.x = x0 + slot * k; }); return { cols, slot, n, px, py, rows };
+}
 function school(groups) {
   const F = [], big = groups.map((g, i) => i).sort((a, b) => groups[b].fish - groups[a].fish || a - b); let i = 0;
   groups.forEach((g, gi) => { const o = big.indexOf(gi) % ORBIT.length; for (let j = 0; j < g.fish; j++, i++) F.push({ i, j, o, e: enter(gi, groups.length), n: g.fish, hex: g.hex, al: nrm(j + gi * 997, 1), la: nrm(j + gi * 997, 2), ph: rnd(i, 3) * TAU, ph2: rnd(i, 4) * TAU, tone: rnd(i, 7), wag: floor(rnd(i, 6) * 3) }); });
@@ -116,25 +137,34 @@ function school(groups) {
   const up = s => s.k === 'body' ? (s.y + itp((1 - s.x) / 2, TT, BOT)) / (itp((1 - s.x) / 2, TT, TOP) + itp((1 - s.x) / 2, TT, BOT)) : s.k[0] === 'f' ? 1.05 : -.05;
   const sl = slots(F.length).map((s, k) => ({ s, v: up(s) + .1 * nrm(k, 22) })).sort((a, b) => b.v - a.v); F.forEach((f, k) => { f.slot = sl[k].s; });
   const base = max(27, min(50, 47 * sqrt(97 / F.length))); F.forEach(f => { f.size = base * (.9 + .22 * rnd(f.i, 5)); });
-  return F;
+  const ch = chart(groups, base), at = []; ch.cols.forEach(c => { if (c.g) at[c.i] = c.x; }); const N = groups.length, sp = min(1.1, 4 / max(1, N - 1)); let q = 0;
+  groups.forEach((g, gi) => { for (let j = 0; j < g.fish; j++) {
+    const f = F[q++], row = floor(j / ch.n), v = row / max(1, ch.rows - 1), left = BACK + min(.7, 2.4 / max(1, N - 1)) * (N - 1 - gi);
+    f.bx = round(at[gi] + (j % ch.n - (ch.n - 1) / 2) * ch.px); f.by = round(BASE - (row + .5) * ch.py);
+    f.go = HOLD + sp * gi + 1.5 * (1 - v) * (g.fish / groups.reduce((m, a) => max(m, a.fish), 1)) + .7 * f.tone; f.dy = (rnd(f.i, 31) - .5) * 90;
+    f.back = left + .9 * v + .5 * rnd(f.i, 32) + .12 * (ch.n - 1 - j % ch.n); f.trip = min(T - .3 - f.back, 3.2 + f.bx / 700);
+    let t = 38; while (dive(f, t)[0] < W + 34 && t < 49.4) t += .1; f.off = t;
+  } });
+  F.chart = ch; return F;
 }
 const wide = s => [...s].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 1 : .6), 0);
+
+const steps = (a, b, fine, d) => { const o = [a]; let t = a; while (t < a + fine - 1e-6) o.push(t += .5); const n = max(1, round((b - t) / d)); for (let i = 1; i <= n; i++) o.push(t + (b - t) * i / n); return o; };
+const route = f => motion([{ fn: t => dive(f, max(t, f.go + 1e-6)), times: steps(f.go, f.off, 3, 1) }, { fn: t => pos(f, max(f.off, t)), times: steps(f.back, f.back + f.trip, 0, .45) }], T);
 
 /** opt.still: 秒を渡すと、その瞬間の止まった絵。opt.start: 何秒目から見せるか */
 export function seaSVG(years, opt = {}) {
   const { total, unit: u, groups } = plan(years), F = school(groups), still = opt.still ?? null, st = opt.start || 0, moving = still === null;
-  const title = `これまでのコミット${total}個が魚になって泳ぐ海。${groups.map(g => `${g.label}年 ${g.commits}`).join('、')}。最後に集まってクジラになる`;
+  const title = `これまでのコミット${total}個が魚になって泳ぐ海。${groups.map(g => `${g.label}年 ${g.commits}`).join('、')}。年ごとの棒グラフがほどけて群れになり、最後に集まってクジラになる`;
   const use = (f, inner, tr = '') => `<g${tr}><use href="#f${f.wag}" transform="scale(${round(f.size)})" fill="${f.hex}"/>${inner}</g>`;
   const at = t => F.map(f => { const [x, y] = pos(f, t), [x1, y1] = pos(f, t + .06), [x0, y0] = pos(f, t - .06); return use(f, '', ` transform="translate(${I(x)} ${I(y)}) rotate(${I(Math.atan2(y1 - y0, x1 - x0) * 180 / PI)})"`); }).join('');
-  const body = moving ? F.map(f => use(f, anim(motion(t => pos(f, t), 0, T, 1, { keys: true }), T, -st, true))).join('') : at(still);
+  const body = moving ? F.map(f => use(f, anim(route(f), T, -st))).join('') : at(still);
   let far = ''; for (let i = 0; i < 26; i++) far += `<circle cx="${I(rnd(i, 40) * W)}" cy="${I(rnd(i, 41) * H)}" r="${1 + round(rnd(i, 42) * 2)}" opacity=".${2 + round(rnd(i, 44) * 3)}">${moving ? `<animateTransform attributeName="transform" type="translate" dur="${30 + round(rnd(i, 43) * 40)}s" repeatCount="indefinite" values="0 0;-26 14;8 26;0 0"/>` : ''}</circle>`;
   const defs = [.62, .78, .7].map((d, i) => `<path id="f${i}" d="${SHAPE(0)}">${moving ? `<animate attributeName="d" dur="${d}s" repeatCount="indefinite" values="${SHAPE(-.07)};${SHAPE(.07)};${SHAPE(-.07)}"/>` : ''}</path>`).join('');
-  // 下の凡例。その年の群れが来ると、年の字もはっきりする
-  const FS = groups.length > 5 ? 22 : 26, note = `1匹 = ${u}コミット`; let x = 28, y = H - 24;
-  const items = groups.map((g, i) => { const s = `${g.label} ${g.commits}`, w = 42 + wide(s) * FS + 22; if (x + w > W - 20) { x = 28; y += 34; } const o = [g, s, x, y, i]; x += w; return o; }), twoRows = y > H - 24, nw = wide(note) * 19;
-  const up = x + nw + 30 > W ? 34 : 0, lift = (twoRows ? 34 : 0) + up;
-  const legend = items.map(([g, s, x, y, i]) => { const k = (enter(i, groups.length) + 1) / T; return `<g transform="translate(${I(x)} ${y - lift})"${''}><use href="#k0" transform="translate(16 -9) scale(32)" fill="${g.hex}"/><text x="38">${s}</text>${moving ? `<animate attributeName="opacity" dur="${T}s"${st ? ` begin="${-st}s"` : ''} repeatCount="indefinite" values=".45;.45;1;1;.45" keyTimes="0;${k.toFixed(3)};${(k + .03).toFixed(3)};.97;1"/>` : ''}</g>`; }).join('')
-    + `<text x="${W - 26}" y="${H - 24}" text-anchor="end" font-size="19" opacity=".85">${note}</text>`;
+  // 棒の下の年と数が、そのまま色の凡例になる
+  const { cols, slot } = F.chart, name = c => `${c.label} ${c.g ? c.g.commits : 0}`, FS = floor(min(26, (slot - 50) / max(...cols.map(c => wide(name(c)))))), ic = FS * 1.2;
+  const legend = cols.map(c => { const s = name(c), w = wide(s) * FS, x = c.x + (c.g ? (ic + 6) / 2 : 0); return `<g transform="translate(${I(x)} ${BASE + 42})"${c.g ? '' : ' opacity=".5"'}>${c.g ? `<use href="#k0" transform="translate(${I(-w / 2 - 6 - ic / 2)} ${I(-FS * .35)}) scale(${I(ic)})" fill="${c.g.hex}"/>` : ''}<text text-anchor="middle">${s}</text></g>`; }).join('')
+    + `<text x="${W - 26}" y="42" text-anchor="end" font-size="19" opacity=".85">1匹 = ${u}コミット</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${title}"><title>${title}</title>`
     + `<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#5b48bb"/><stop offset=".5" stop-color="#37297f"/><stop offset="1" stop-color="#140d3a"/></linearGradient><radialGradient id="h" cx=".62" cy="0" r=".75"><stop stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><clipPath id="k"><rect width="${W}" height="${H}" rx="22"/></clipPath><path id="k0" d="${SHAPE(0)}"/>${defs}</defs>`
     + (moving ? `<style>.s{display:none}@media(prefers-reduced-motion:reduce){.m{display:none}.s{display:inline}}</style>` : '')
