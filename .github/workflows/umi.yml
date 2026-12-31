@@ -1,0 +1,40 @@
+name: 海を描き直す
+on:
+  schedule:
+    - cron: '23 19 * * *' # 毎日、日本時間の4時23分ごろ
+  workflow_dispatch:
+permissions:
+  contents: write # 絵を置くブランチへ書くためだけに使う
+concurrency:
+  group: umi
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: 前の絵を取り出す
+        run: |
+          mkdir -p out
+          if git fetch --depth 1 origin umi; then git archive FETCH_HEAD | tar -x -C out; fi
+      - name: コミットを数えて描く
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOGIN: ${{ github.repository_owner }}
+          OWNERS: all # 公開のコミットを全部数える。自分のリポジトリだけにするなら、この行を消す
+        run: node umi/umi.mjs out
+      - name: 変わった時だけ置き直す
+        run: |
+          cd out
+          git init -q -b umi
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config http.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git add sea.svg umi.json
+          new=$(git write-tree)
+          if git fetch -q --depth 1 origin umi && [ "$new" = "$(git rev-parse 'FETCH_HEAD^{tree}')" ]; then echo '変わっていません'; exit 0; fi
+          git commit -q -m '海を描き直す'
+          git push -q --force origin umi
+        env:
+          GH_TOKEN: ${{ github.token }}
