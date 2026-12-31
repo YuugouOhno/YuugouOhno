@@ -82,24 +82,17 @@ export function plan(years) {
   return { total, unit: u, groups: r.map((a, i) => ({ ...a, fish: max(1, round(a.commits / u)), hex: c[i] })) };
 }
 
-// ---- 動き。年ごとの棒グラフ → 古い年からほどけて群れになる → 全部でクジラになる → 右へ泳ぎ去る → 左から戻って棒に並ぶ
-const T = 57, ORB = 50, IN = 19, HOLD = 3.6, BACK = 49.6, BASE = 484, TALL = 392;
-// 群れごとの回遊の輪 [中心x, 中心y, 横, 縦, 周回, 向き, はじめの位置]
-const ORBIT = [[500, 232, 335, 125, 2, 1, .52], [270, 150, 170, 78, 3, -1, .4], [735, 325, 170, 78, 3, 1, .5], [735, 135, 160, 68, 3, -1, .5], [265, 340, 160, 70, 3, 1, .5], [500, 380, 200, 48, 3, -1, .5], [500, 95, 200, 45, 3, 1, .5]];
-const orbit = ORBIT.map(([cx, cy, rx, ry, m, d, p]) => {
-  const N = 360, P = [], L = [0]; for (let i = 0; i <= N; i++) { const w = i / N * TAU * d; P.push([cx + rx * cos(w), cy + ry * sin(w) + ry * .22 * sin(2 * w + p * 9)]); if (i) L.push(L[i - 1] + hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); }
-  const at = u => { u = ((u % 1) + 1) % 1; const l = u * L[N]; let a = 0, b = N; while (b - a > 1) { const k = (a + b) >> 1; L[k] <= l ? a = k : b = k; } const k = (l - L[a]) / (L[b] - L[a]); return [lerp(P[a][0], P[b][0], k), lerp(P[a][1], P[b][1], k)]; };
-  return { at, len: L[N], m, p };
-});
+// ---- 動き。年ごとの棒グラフ → 古い年からほどけて渦になる → すぐに全部でクジラになる → 右へ泳ぎ去る → 左から戻って棒に並ぶ
+const T = 42, HOLD = 2.6, IN = 5, AHEAD = 15, BACK = 34.6, BASE = 484, TALL = 392;
+// ほどけた魚は、棒のすぐ脇で上へ巻く渦に乗り、真ん中へ寄っていく。始まる位置は棒の中の高さで決まる
 function swim(f, t) {
-  const o = orbit[f.o], w = TAU * t / ORB, r = 13 + 6.2 * sqrt(f.n);
-  const along = f.j ? f.al * r * 1.7 + (f.al > 0 ? 14 : -14) : 0, u = o.p + o.m * (t - f.e) / ORB + (along + 12 * sin(4 * w + f.ph)) / o.len;
-  const [x, y] = o.at(u), [x1, y1] = o.at(u + .004), [x0, y0] = o.at(u - .004), d = hypot(x1 - x0, y1 - y0), s = (f.j ? f.la * r * .66 : 0) + (6 + 4 * f.tone) * sin(3 * w + f.ph2);
-  return [x - (y1 - y0) / d * s, y + (x1 - x0) / d * s];
+  const r = 13 + 6.2 * sqrt(f.n), rx = 95 + r * .5, ry = 118, cy = 246, x0 = max(rx * .7, f.bar - rx * .6), cx = lerp(x0, 470, .75 * ss(HOLD, IN + 5, t));
+  const w = Math.asin(max(-1, min(1, (f.by - cy) / (ry * 1.7)))) + .22 * f.al - .85 * max(0, t - f.go), k = 1 + .2 * f.la;
+  return [cx + rx * k * cos(w), cy + ry * k * sin(w) + 6 * sin(1.7 * t + f.ph)];
 }
 const S = 288, wx = t => 372 + 14 * (t - 20) + 5.4 * max(0, t - 33) ** 1.72, wy = t => 246 + 8 * sin(t * .4);
 function whaleAt(p, t) {
-  let { x, y, k } = p; const ph = t * 1.05;
+  t += AHEAD; let { x, y, k } = p; const ph = t * 1.05;
   if (k[0] === 'p') { const [px, py, am, o] = k === 'p1' ? [.38, -.13, .18, 0] : [.55, -.18, .14, .6], d = hypot(x - px, y - py), a = am * sin(t * .7 + o - d * 1.2), dx = x - px, dy = y - py; x = px + dx * cos(a) - dy * sin(a); y = py + dx * sin(a) + dy * cos(a); }
   if (k[0] === 'f') y += .14 * max(0, -.92 - x) * sin(ph - 3.1) * (k === 'f1' ? 1 : .6);
   const cl = x => { const w = 1 - ss(-1.15, .55, x); return .12 * max(0, -x - .15) ** 1.5 + (.012 + .05 * w * w) * sin(x * 2.3 + ph) - (x > 0 ? .05 * x * x : 0); };
@@ -115,13 +108,12 @@ function pos(f, t) {
   return dive(f, t);
 }
 function dive(f, t) {
-  const s = swim(f, t), k = ss(f.go, f.go + 6, t), u = t - f.go, lx = f.bx + 26 * u * u / (u + .8), ly = f.by;
-  const a = [lerp(lx, s[0], k), lerp(ly, s[1], k)], q = (1 - f.slot.x) / 2.3, s0 = IN + 2.6 * q + 1.6 * f.tone, w = ss(s0, s0 + 4.2, t);
+  const s = swim(f, t), k = ss(f.go, f.go + 2.4, t), u = t - f.go, lx = f.bx + 60 * u * u / (u + .5), ly = f.by;
+  const a = [lerp(lx, s[0], k), lerp(ly, s[1], k)], q = (1 - f.slot.x) / 2.3, s0 = IN + 1.3 * q + .7 * f.tone, w = ss(s0, s0 + 3.4, t);
   if (w <= 0) return a;
-  const b = whaleAt(f.slot, t), d = hypot(b[0] - a[0], b[1] - a[1]) + 1e-6, c = (rnd(f.i, 15) < .5 ? -1 : 1) * lerp(12, 52, rnd(f.i, 16)) * sin(PI * w) * min(1, d / 200);
+  const b = whaleAt(f.slot, t), d = hypot(b[0] - a[0], b[1] - a[1]) + 1e-6, c = (rnd(f.i, 15) < .5 ? -1 : 1) * lerp(8, 40, rnd(f.i, 16)) * sin(PI * w) * min(1, d / 200);
   return [lerp(a[0], b[0], w) - (b[1] - a[1]) / d * c, lerp(a[1], b[1], w) + (b[0] - a[0]) / d * c];
 }
-const enter = (i, n) => .2 + i * min(3.2, 12 / max(1, n - 1));
 /** 棒の置き場所。間の0の年も1つ分空ける。年が離れすぎたら詰める */
 function chart(groups, size) {
   const last = +groups.at(-1).label.replace('〜', ''), first = +groups[0].label.replace('〜', ''); let cols = groups.map((g, i) => ({ label: g.label, g, i }));
@@ -131,26 +123,26 @@ function chart(groups, size) {
   cols.forEach((c, k) => { c.x = x0 + slot * k; }); return { cols, slot, n, px, py, rows };
 }
 function school(groups) {
-  const F = [], big = groups.map((g, i) => i).sort((a, b) => groups[b].fish - groups[a].fish || a - b); let i = 0;
-  groups.forEach((g, gi) => { const o = big.indexOf(gi) % ORBIT.length; for (let j = 0; j < g.fish; j++, i++) F.push({ i, j, o, e: enter(gi, groups.length), n: g.fish, hex: g.hex, al: nrm(j + gi * 997, 1), la: nrm(j + gi * 997, 2), ph: rnd(i, 3) * TAU, ph2: rnd(i, 4) * TAU, tone: rnd(i, 7), wag: floor(rnd(i, 6) * 3) }); });
+  const F = []; let i = 0;
+  groups.forEach((g, gi) => { for (let j = 0; j < g.fish; j++, i++) F.push({ i, j, n: g.fish, hex: g.hex, al: nrm(j + gi * 997, 1), la: nrm(j + gi * 997, 2), ph: rnd(i, 3) * TAU, tone: rnd(i, 7), wag: floor(rnd(i, 6) * 3) }); });
   // クジラは年の地層。古い年が背と尾びれ、新しい年が腹と胸びれになる
   const up = s => s.k === 'body' ? (s.y + itp((1 - s.x) / 2, TT, BOT)) / (itp((1 - s.x) / 2, TT, TOP) + itp((1 - s.x) / 2, TT, BOT)) : s.k[0] === 'f' ? 1.05 : -.05;
   const sl = slots(F.length).map((s, k) => ({ s, v: up(s) + .1 * nrm(k, 22) })).sort((a, b) => b.v - a.v); F.forEach((f, k) => { f.slot = sl[k].s; });
   const base = max(27, min(50, 47 * sqrt(97 / F.length))); F.forEach(f => { f.size = base * (.9 + .22 * rnd(f.i, 5)); });
-  const ch = chart(groups, base), at = []; ch.cols.forEach(c => { if (c.g) at[c.i] = c.x; }); const N = groups.length, sp = min(1.1, 4 / max(1, N - 1)); let q = 0;
+  const ch = chart(groups, base), at = []; ch.cols.forEach(c => { if (c.g) at[c.i] = c.x; }); const N = groups.length, sp = min(.35, 1.2 / max(1, N - 1)); let q = 0;
   groups.forEach((g, gi) => { for (let j = 0; j < g.fish; j++) {
     const f = F[q++], row = floor(j / ch.n), v = row / max(1, ch.rows - 1), left = BACK + min(.7, 2.4 / max(1, N - 1)) * (N - 1 - gi);
     f.bx = round(at[gi] + (j % ch.n - (ch.n - 1) / 2) * ch.px); f.by = round(BASE - (row + .5) * ch.py);
-    f.go = HOLD + sp * gi + 1.5 * (1 - v) * (g.fish / groups.reduce((m, a) => max(m, a.fish), 1)) + .7 * f.tone; f.dy = (rnd(f.i, 31) - .5) * 90;
+    f.bar = at[gi]; f.go = HOLD + sp * gi + .8 * (1 - v) * (g.fish / groups.reduce((m, a) => max(m, a.fish), 1)) + .35 * f.tone; f.dy = (rnd(f.i, 31) - .5) * 90;
     f.back = left + .9 * v + .5 * rnd(f.i, 32) + .12 * (ch.n - 1 - j % ch.n); f.trip = min(T - .3 - f.back, 3.2 + f.bx / 700);
-    let t = 38; while (dive(f, t)[0] < W + 34 && t < 49.4) t += .1; f.off = t;
+    let t = 38 - AHEAD; while (dive(f, t)[0] < W + 34 && t < BACK - .2) t += .1; f.off = t;
   } });
   F.chart = ch; return F;
 }
 const wide = s => [...s].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 1 : .6), 0);
 
 const steps = (a, b, fine, d) => { const o = [a]; let t = a; while (t < a + fine - 1e-6) o.push(t += .5); const n = max(1, round((b - t) / d)); for (let i = 1; i <= n; i++) o.push(t + (b - t) * i / n); return o; };
-const route = f => motion([{ fn: t => dive(f, max(t, f.go + 1e-6)), times: steps(f.go, f.off, 3, 1) }, { fn: t => pos(f, max(f.off, t)), times: steps(f.back, f.back + f.trip, 0, .45) }], T);
+const route = f => motion([{ fn: t => dive(f, max(t, f.go + 1e-6)), times: steps(f.go, f.off, 9, 1) }, { fn: t => pos(f, max(f.off, t)), times: steps(f.back, f.back + f.trip, 0, .45) }], T);
 
 /** opt.still: 秒を渡すと、その瞬間の止まった絵。opt.start: 何秒目から見せるか */
 export function seaSVG(years, opt = {}) {
@@ -169,6 +161,6 @@ export function seaSVG(years, opt = {}) {
     + `<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#5b48bb"/><stop offset=".5" stop-color="#37297f"/><stop offset="1" stop-color="#140d3a"/></linearGradient><radialGradient id="h" cx=".62" cy="0" r=".75"><stop stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><clipPath id="k"><rect width="${W}" height="${H}" rx="22"/></clipPath><path id="k0" d="${SHAPE(0)}"/>${defs}</defs>`
     + (moving ? `<style>.s{display:none}@media(prefers-reduced-motion:reduce){.m{display:none}.s{display:inline}}</style>` : '')
     + `<g clip-path="url(#k)"><rect width="${W}" height="${H}" fill="url(#g)"/><rect width="${W}" height="${H}" fill="url(#h)"/><g fill="#efe9ff">${far}</g>`
-    + (moving ? `<g class="m">${body}</g><g class="s">${at(29)}</g>` : body)
+    + (moving ? `<g class="m">${body}</g><g class="s">${at(14)}</g>` : body)
     + `<g font-family="'Zen Kaku Gothic New','Hiragino Sans','Noto Sans JP',system-ui,sans-serif" font-size="${FS}" font-weight="500" fill="#fff">${legend}</g></g></svg>`;
 }
